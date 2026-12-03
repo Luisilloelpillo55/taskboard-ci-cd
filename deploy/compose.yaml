@@ -11,6 +11,7 @@ services:
       - ${TASKBOARD_APP_ENV_FILE:-.env}
     environment:
       TASKS_DB_PATH: /data/tasks.db
+      TASKBOARD_COMMIT: ${TASKBOARD_COMMIT:-unknown}
     ports:
       - "${TASKBOARD_BIND_ADDRESS:-127.0.0.1}:8000:8000"
     volumes:

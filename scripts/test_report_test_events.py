@@ -38,12 +38,18 @@ class ReportTestEventsTests(unittest.TestCase):
         self.assertEqual(len(events), 2)
         failure = events[0]
         self.assertEqual(failure["component"], "backend")
+        self.assertEqual(failure["component_es"], "Backend")
         self.assertEqual(failure["event_type"], "backend_test")
+        self.assertEqual(failure["event_type_es"], "resultado_prueba_backend")
         self.assertEqual(failure["result"], "failed")
+        self.assertEqual(failure["result_es"], "fallida")
         self.assertEqual(failure["failure_reason"], "assert 500 == 200")
+        self.assertIn("Motivo técnico", failure["failure_reason_es"])
         self.assertIn("database is locked", failure["test_output"])
         self.assertNotIn("secret-pass", failure["test_output"])
+        self.assertNotIn("secret-pass", failure["failure_reason_es"])
         self.assertEqual(events[1]["result"], "passed")
+        self.assertEqual(events[1]["result_es"], "aprobada")
 
     def test_load_test_event_includes_failure_and_performance_metrics(self):
         event = build_load_test_event(
@@ -67,12 +73,16 @@ class ReportTestEventsTests(unittest.TestCase):
 
         self.assertEqual(event["event_time"], "2026-01-01T00:00:00+00:00")
         self.assertEqual(event["event_type"], "api_load_test")
+        self.assertEqual(event["event_type_es"], "resultado_prueba_carga_api")
         self.assertEqual(event["component"], "load_test")
+        self.assertEqual(event["component_es"], "Prueba de carga")
         self.assertEqual(event["result"], "failed")
+        self.assertEqual(event["result_es"], "fallida")
         self.assertEqual(event["failed_requests"], 1)
         self.assertEqual(event["p95_ms"], 180.5)
         self.assertEqual(event["max_ms"], 2200)
         self.assertIn("HTTP 500", event["failure_reason"])
+        self.assertIn("solicitudes correctas", event["log"])
 
 
 if __name__ == "__main__":

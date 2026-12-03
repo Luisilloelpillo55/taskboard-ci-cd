@@ -1,11 +1,14 @@
 import logging
+import os
 import re
 from time import perf_counter
 from contextlib import asynccontextmanager
 from collections.abc import Awaitable, Callable
 from enum import Enum
+from http import HTTPStatus
 from pathlib import Path
 from typing import Annotated, Any
+from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.exception_handlers import (
@@ -14,6 +17,7 @@ from fastapi.exception_handlers import (
 )
 from fastapi.exceptions import RequestValidationError
 from fastapi.staticfiles import StaticFiles
+from opentelemetry import trace
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import FileResponse, Response as StarletteResponse
@@ -33,6 +37,20 @@ _AUTH_HEADER = re.compile(
     r"\b(Basic|Bearer)\s+[A-Za-z0-9._~+/-]+=*",
     re.IGNORECASE,
 )
+_HTTP_STATUS_TEXT_ES = {
+    200: "Correcto",
+    201: "Creado",
+    204: "Sin contenido",
+    400: "Solicitud incorrecta",
+    401: "No autorizado",
+    403: "Prohibido",
+    404: "No encontrado",
+    409: "Conflicto",
+    422: "Entidad no procesable",
+    429: "Demasiadas solicitudes",
+    500: "Error interno del servidor",
+    503: "Servicio no disponible",
+}
 
 
 def _sanitize_reason(reason: str) -> str:
@@ -53,16 +71,111 @@ def _request_failure_fields(
         if started_at is not None
         else None
     )
+    safe_reason = _sanitize_reason(failure_reason)
     return {
         "event_type": "api_request_error",
+        "event_type_es": "error_solicitud_api",
         "component": "backend",
+        "component_es": "Backend",
         "http_method": request.method,
-        "http_route": request.url.path,
+        "http_route": _route_template(request),
         "http_status_code": status_code,
         "error_type": error_type,
-        "failure_reason": _sanitize_reason(failure_reason),
+        "failure_reason": safe_reason,
+        "failure_reason_es": (
+            f"Falló una solicitud al backend (HTTP {status_code}). "
+            f"Diagnóstico técnico: {safe_reason}"
+        ),
+        "log_es": (
+            f"Solicitud API fallida: {request.method} {_route_template(request)} "
+            f"respondió HTTP {status_code}."
+        ),
         "duration_ms": duration_ms,
+        "request_id": getattr(request.state, "request_id", ""),
+        "deployment_commit": os.getenv("TASKBOARD_COMMIT", "unknown"),
     }
+
+
+def _route_template(request: Request) -> str:
+    route = request.scope.get("route")
+    return getattr(route, "path", request.url.path)
+
+
+def _content_length(headers: Any) -> int | None:
+    value = headers.get("content-length")
+    if value is None:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def _log_api_request(
+    request: Request,
+    response: StarletteResponse,
+    *,
+    duration_ms: float,
+) -> None:
+    status_code = response.status_code
+    outcome = (
+        "server_error"
+        if status_code >= 500
+        else "client_error"
+        if status_code >= 400
+        else "success"
+    )
+    try:
+        status_text = HTTPStatus(status_code).phrase
+    except ValueError:
+        status_text = "Unknown"
+    status_text_es = _HTTP_STATUS_TEXT_ES.get(status_code, "Estado HTTP")
+
+    span_context = trace.get_current_span().get_span_context()
+    trace_id = f"{span_context.trace_id:032x}" if span_context.is_valid else ""
+    fields: dict[str, Any] = {
+        "event_type": "api_request",
+        "event_type_es": "solicitud_api",
+        "component": "backend",
+        "component_es": "Backend",
+        "http_method": request.method,
+        "http_route": _route_template(request),
+        "http_status_code": status_code,
+        "http_status_text": status_text,
+        "http_status_text_es": status_text_es,
+        "outcome": outcome,
+        "duration_ms": duration_ms,
+        "request_content_type": request.headers.get("content-type", ""),
+        "request_size_bytes": _content_length(request.headers),
+        "response_content_type": response.headers.get("content-type", ""),
+        "response_size_bytes": _content_length(response.headers),
+        "http_version": request.scope.get("http_version", ""),
+        "request_id": getattr(request.state, "request_id", ""),
+        "trace_id": trace_id,
+        "deployment_commit": os.getenv("TASKBOARD_COMMIT", "unknown"),
+        "log_es": (
+            f"Solicitud API: {request.method} {_route_template(request)} "
+            f"respondió HTTP {status_code} ({status_text_es}) en {duration_ms:.3f} ms."
+        ),
+    }
+    fields = {key: value for key, value in fields.items() if value is not None}
+    level = (
+        logging.ERROR
+        if status_code >= 500
+        else logging.WARNING
+        if status_code >= 400
+        else logging.INFO
+    )
+    logger.log(
+        level,
+        "Solicitud API: %s %s respondió HTTP %s (%s) en %.3f ms",
+        request.method,
+        fields["http_route"],
+        status_code,
+        status_text,
+        duration_ms,
+        extra=fields,
+    )
 
 
 def _log_request_failure(
@@ -77,7 +190,7 @@ def _log_request_failure(
         level,
         "API request failed: %s %s returned HTTP %s",
         request.method,
-        request.url.path,
+        _route_template(request),
         status_code,
         extra=_request_failure_fields(
             request,
@@ -144,12 +257,14 @@ async def disable_api_caching(
     request: Request,
     call_next: Callable[[Request], Awaitable[StarletteResponse]],
 ) -> StarletteResponse:
-    if request.url.path.startswith("/api/"):
+    is_api_request = request.url.path.startswith("/api/")
+    if is_api_request:
         request.state.started_at = perf_counter()
+        request.state.request_id = uuid4().hex
     try:
         response = await call_next(request)
     except Exception as exc:
-        if request.url.path.startswith("/api/"):
+        if is_api_request:
             _log_request_failure(
                 request,
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -157,8 +272,14 @@ async def disable_api_caching(
                 failure_reason=str(exc) or "Unhandled API exception.",
             )
         raise
-    if request.url.path.startswith("/api/"):
+    if is_api_request:
         response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Request-ID"] = request.state.request_id
+        _log_api_request(
+            request,
+            response,
+            duration_ms=round((perf_counter() - request.state.started_at) * 1000, 3),
+        )
     return response
 
 
@@ -238,6 +359,8 @@ def create_task(task: TaskCreate, user: CurrentUser) -> dict:
         extra={
             "event_name": "task.created",
             "component": "backend",
+            "component_es": "Backend",
+            "log_es": f"Tarea creada correctamente. Identificador de tarea: {row['id']}.",
             "task_id": row["id"],
         },
     )
@@ -274,6 +397,8 @@ def update_task(task_id: int, update: TaskUpdate, user: CurrentUser) -> dict:
         extra={
             "event_name": "task.updated",
             "component": "backend",
+            "component_es": "Backend",
+            "log_es": f"Tarea actualizada correctamente. Identificador de tarea: {task_id}.",
             "task_id": task_id,
         },
     )
@@ -294,6 +419,8 @@ def delete_task(task_id: int, user: CurrentUser) -> Response:
         extra={
             "event_name": "task.deleted",
             "component": "backend",
+            "component_es": "Backend",
+            "log_es": f"Tarea eliminada correctamente. Identificador de tarea: {task_id}.",
             "task_id": task_id,
         },
     )

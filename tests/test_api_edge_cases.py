@@ -136,9 +136,14 @@ def test_api_validation_log_has_backend_reason_without_input_values(client, capl
         if getattr(record, "event_type", "") == "api_request_error"
     )
     assert record.component == "backend"
+    assert record.component_es == "Backend"
+    assert record.event_type_es == "error_solicitud_api"
     assert record.http_route == "/api/auth/login"
     assert record.http_status_code == 422
+    assert record.request_id == response.headers["x-request-id"]
+    assert record.deployment_commit
     assert "body.email" in record.failure_reason
+    assert "Diagnóstico técnico" in record.failure_reason_es
     assert secret_password not in caplog.text
 
 
@@ -156,7 +161,9 @@ def test_http_error_log_includes_safe_failure_reason(client, caplog):
     assert record.component == "backend"
     assert record.http_route == "/api/tasks"
     assert record.http_status_code == 401
+    assert record.request_id == response.headers["x-request-id"]
     assert "incorrectos" in record.failure_reason
+    assert "Falló una solicitud al backend" in record.failure_reason_es
 
 
 def test_auth_responses_never_expose_passwords_or_session_tokens(client):

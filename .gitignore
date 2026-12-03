@@ -9,6 +9,7 @@ api-load-test.json
 backend-coverage/
 node_modules/
 playwright-report/
+playwright-html-report/
 test-results/
 data/*.db
 .env

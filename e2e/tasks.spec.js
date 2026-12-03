@@ -2,7 +2,7 @@ const { test, expect } = require("@playwright/test");
 const { randomUUID } = require("node:crypto");
 const { attachScreenshot } = require("./helpers");
 
-test("user can register, log in again, and manage private tasks", async ({ page }, testInfo) => {
+test("La persona puede registrarse, iniciar sesión y gestionar sus tareas privadas", async ({ page }, testInfo) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Taskboard" })).toBeVisible();
   await expect(page.locator("#board")).toBeHidden();
@@ -45,7 +45,7 @@ test("user can register, log in again, and manage private tasks", async ({ page 
   await attachScreenshot(page, testInfo, "empty-taskboard-after-delete");
 });
 
-test("task board is gated and a task title is required", async ({ page }) => {
+test("El tablero requiere sesión y exige un título para la tarea", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("#board")).toBeHidden();
   await page.getByLabel("Correo electrónico (registro)").fill(`empty-${randomUUID()}@example.com`);
@@ -58,7 +58,7 @@ test("task board is gated and a task title is required", async ({ page }) => {
   await expect(page.getByText("Aún no hay tareas")).toBeVisible();
 });
 
-test("login rejects invalid credentials without leaving the auth view", async ({ page }) => {
+test("El inicio de sesión rechaza credenciales inválidas sin abandonar la pantalla", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Correo electrónico (inicio de sesión)").fill("missing@example.com");
   await page.getByLabel("Contraseña", { exact: true }).fill("WrongPassphrase2026!");
@@ -70,7 +70,7 @@ test("login rejects invalid credentials without leaving the auth view", async ({
   await expect(page.locator("#board")).toBeHidden();
 });
 
-test("duplicate registration displays a useful error", async ({ page }) => {
+test("El registro duplicado muestra un mensaje útil", async ({ page }) => {
   const email = `duplicate-${randomUUID()}@example.com`;
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(email);
@@ -87,7 +87,7 @@ test("duplicate registration displays a useful error", async ({ page }) => {
   );
 });
 
-test("registration displays the normalized email address", async ({ page }) => {
+test("El registro muestra el correo normalizado", async ({ page }) => {
   const email = `UPPER-${randomUUID()}@Example.COM`;
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(email);
@@ -97,7 +97,7 @@ test("registration displays the normalized email address", async ({ page }) => {
   await expect(page.locator("#account-email")).toHaveText(email.toLowerCase());
 });
 
-test("session and tasks persist after reloading the page", async ({ page }) => {
+test("La sesión y las tareas persisten al recargar la página", async ({ page }) => {
   await page.goto("/");
   const email = `reload-${randomUUID()}@example.com`;
   await page.getByLabel("Correo electrónico (registro)").fill(email);
@@ -112,7 +112,7 @@ test("session and tasks persist after reloading the page", async ({ page }) => {
   await expect(page.locator(".task-card")).toContainText("Persisted task");
 });
 
-test("task count, descriptions, and newest-first ordering stay in sync", async ({ page }) => {
+test("El conteo, las descripciones y el orden de tareas se mantienen sincronizados", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(`count-${randomUUID()}@example.com`);
   await page.getByLabel("Contraseña (mínimo 12 caracteres)").fill("ClaveE2E2026!");
@@ -135,7 +135,7 @@ test("task count, descriptions, and newest-first ordering stay in sync", async (
   await expect(cards.nth(1)).toContainText("First task");
 });
 
-test("deleting one task updates the count and keeps the remaining task", async ({ page }) => {
+test("Eliminar una tarea actualiza el conteo y conserva las restantes", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(`delete-one-${randomUUID()}@example.com`);
   await page.getByLabel("Contraseña (mínimo 12 caracteres)").fill("ClaveE2E2026!");
@@ -155,7 +155,7 @@ test("deleting one task updates the count and keeps the remaining task", async (
   await expect(page.getByText("Aún no hay tareas")).toBeHidden();
 });
 
-test("a completed task can be reopened", async ({ page }) => {
+test("Una tarea terminada se puede reabrir", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(`reopen-${randomUUID()}@example.com`);
   await page.getByLabel("Contraseña (mínimo 12 caracteres)").fill("ClaveE2E2026!");
@@ -173,7 +173,7 @@ test("a completed task can be reopened", async ({ page }) => {
   await expect(task.getByRole("button", { name: "Avanzar tarea: Reopen task" })).toBeVisible();
 });
 
-test("tasks remain private when another account signs in", async ({ page }) => {
+test("Las tareas siguen siendo privadas al iniciar sesión con otra cuenta", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(`owner-${randomUUID()}@example.com`);
   await page.getByLabel("Contraseña (mínimo 12 caracteres)").fill("ClaveE2E2026!");
@@ -190,7 +190,7 @@ test("tasks remain private when another account signs in", async ({ page }) => {
   await expect(page.getByText("Private task")).toHaveCount(0);
 });
 
-test("registration blocks an invalid email in the browser", async ({ page }) => {
+test("El registro bloquea un correo inválido en el navegador", async ({ page }) => {
   await page.goto("/");
   const email = page.getByLabel("Correo electrónico (registro)");
   await email.fill("not-an-email");
@@ -202,7 +202,7 @@ test("registration blocks an invalid email in the browser", async ({ page }) => 
   await expect(page.locator("#board")).toBeHidden();
 });
 
-test("registration enforces the minimum password length in the browser", async ({ page }) => {
+test("El registro exige la longitud mínima de contraseña en el navegador", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(`short-${randomUUID()}@example.com`);
   const password = page.getByLabel("Contraseña (mínimo 12 caracteres)");
@@ -213,7 +213,7 @@ test("registration enforces the minimum password length in the browser", async (
   await expect(page.locator("#board")).toBeHidden();
 });
 
-test("whitespace-only task titles receive inline feedback", async ({ page }) => {
+test("Los títulos con solo espacios muestran una validación en línea", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(`spaces-${randomUUID()}@example.com`);
   await page.getByLabel("Contraseña (mínimo 12 caracteres)").fill("ClaveE2E2026!");
@@ -225,7 +225,7 @@ test("whitespace-only task titles receive inline feedback", async ({ page }) => 
   await expect(page.locator(".task-card")).toHaveCount(0);
 });
 
-test("mobile layout fits the viewport without horizontal scrolling", async ({ page }) => {
+test("El diseño móvil cabe en la pantalla sin desplazamiento horizontal", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/");
 
@@ -241,7 +241,7 @@ test("mobile layout fits the viewport without horizontal scrolling", async ({ pa
   expect(secondPanel.y).toBeGreaterThan(firstPanel.y);
 });
 
-test("keyboard navigation reaches a visibly focused login field", async ({ page }, testInfo) => {
+test("La navegación con teclado enfoca visiblemente el campo de inicio de sesión", async ({ page }, testInfo) => {
   await page.goto("/");
   await page.keyboard.press("Tab");
 
@@ -256,7 +256,7 @@ test("keyboard navigation reaches a visibly focused login field", async ({ page 
   await attachScreenshot(page, testInfo, "keyboard-focus-indicator");
 });
 
-test("task loading errors are announced in the board", async ({ page }) => {
+test("Los errores al cargar tareas se anuncian en el tablero", async ({ page }) => {
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       status: 200,
@@ -278,7 +278,7 @@ test("task loading errors are announced in the board", async ({ page }) => {
   );
 });
 
-test("an expired session during task loading returns to sign in", async ({ page }) => {
+test("Una sesión vencida durante la carga devuelve al inicio de sesión", async ({ page }) => {
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       status: 200,
@@ -301,7 +301,7 @@ test("an expired session during task loading returns to sign in", async ({ page 
   );
 });
 
-test("task creation errors are shown without clearing the form", async ({ page }) => {
+test("Los errores al crear una tarea se muestran sin borrar el formulario", async ({ page }) => {
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       status: 200,
@@ -328,7 +328,7 @@ test("task creation errors are shown without clearing the form", async ({ page }
   await expect(page.getByLabel("Título")).toHaveValue("Keep this value");
 });
 
-test("task update errors are announced", async ({ page }) => {
+test("Los errores al actualizar tareas se anuncian", async ({ page }) => {
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       status: 200,
@@ -365,7 +365,7 @@ test("task update errors are announced", async ({ page }) => {
   );
 });
 
-test("task deletion errors are announced", async ({ page }) => {
+test("Los errores al eliminar tareas se anuncian", async ({ page }) => {
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       status: 200,
@@ -402,7 +402,7 @@ test("task deletion errors are announced", async ({ page }) => {
   );
 });
 
-test("logout errors are announced without hiding the task board", async ({ page }) => {
+test("Los errores al cerrar sesión se anuncian y mantienen el tablero visible", async ({ page }) => {
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       status: 200,
@@ -429,7 +429,7 @@ test("logout errors are announced without hiding the task board", async ({ page 
   await expect(page.locator("#board")).toBeVisible();
 });
 
-test("initial API connection errors are displayed on the auth view", async ({ page }) => {
+test("Los errores iniciales de conexión a la API se muestran en la pantalla de acceso", async ({ page }) => {
   await page.route("**/api/auth/me", (route) =>
     route.fulfill({
       status: 503,

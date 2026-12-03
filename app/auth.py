@@ -143,12 +143,19 @@ def register(payload: RegisterRequest, response: Response) -> dict:
         token = _new_session(connection, user["id"])
 
     _set_session_cookie(response, token)
-    logger.info("User registered")
+    logger.info(
+        "User registered",
+        extra={
+            "component": "backend",
+            "component_es": "Backend",
+            "log_es": "Cuenta de usuario registrada correctamente.",
+        },
+    )
     return dict(user)
 
 
 @router.post("/login", response_model=UserPublic)
-def login(payload: LoginRequest, response: Response) -> dict:
+def login(payload: LoginRequest, request: Request, response: Response) -> dict:
     email = _normalized_email(payload.email)
     with connect() as connection:
         user = connection.execute(
@@ -165,12 +172,18 @@ def login(payload: LoginRequest, response: Response) -> dict:
             "Login rejected",
             extra={
                 "event_type": "api_request_error",
+                "event_type_es": "error_solicitud_api",
                 "component": "backend",
+                "component_es": "Backend",
                 "http_method": "POST",
                 "http_route": "/api/auth/login",
                 "http_status_code": status.HTTP_401_UNAUTHORIZED,
                 "error_type": "AuthenticationError",
                 "failure_reason": "Invalid credentials.",
+                "failure_reason_es": "El inicio de sesión fue rechazado: correo o contraseña incorrectos.",
+                "log_es": "Intento de inicio de sesión rechazado por credenciales no válidas.",
+                "request_id": getattr(request.state, "request_id", ""),
+                "deployment_commit": os.getenv("TASKBOARD_COMMIT", "unknown"),
             },
         )
         raise _invalid_credentials()
@@ -178,7 +191,14 @@ def login(payload: LoginRequest, response: Response) -> dict:
     with connect() as connection:
         token = _new_session(connection, user["id"])
     _set_session_cookie(response, token)
-    logger.info("User logged in")
+    logger.info(
+        "User logged in",
+        extra={
+            "component": "backend",
+            "component_es": "Backend",
+            "log_es": "Inicio de sesión correcto.",
+        },
+    )
     return {
         "id": user["id"],
         "email": user["email"],
@@ -194,7 +214,14 @@ def logout(request: Request, response: Response) -> Response:
             connection.execute(
                 "DELETE FROM sessions WHERE token_hash = ?", (_token_digest(token),)
             )
-        logger.info("User logged out")
+        logger.info(
+            "User logged out",
+            extra={
+                "component": "backend",
+                "component_es": "Backend",
+                "log_es": "Sesión de usuario cerrada.",
+            },
+        )
     response.delete_cookie(
         key=SESSION_COOKIE,
         path="/",
@@ -300,7 +327,14 @@ def update_current_user(
             detail="Ya existe una cuenta con ese correo.",
         ) from exc
 
-    logger.info("User account updated")
+    logger.info(
+        "User account updated",
+        extra={
+            "component": "backend",
+            "component_es": "Backend",
+            "log_es": "Datos de la cuenta actualizados correctamente.",
+        },
+    )
     return dict(updated_user)
 
 
@@ -326,5 +360,12 @@ def delete_current_user(
         samesite="lax",
     )
     response.status_code = status.HTTP_204_NO_CONTENT
-    logger.info("User account deleted")
+    logger.info(
+        "User account deleted",
+        extra={
+            "component": "backend",
+            "component_es": "Backend",
+            "log_es": "Cuenta de usuario eliminada correctamente.",
+        },
+    )
     return response

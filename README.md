@@ -48,7 +48,7 @@ npm run report
 ```
 
 Playwright inicia una instancia local aislada en el puerto `8001` y usa `data/taskboard-e2e.db`, sin modificar la base normal de desarrollo.
-Para ver las pruebas de interfaz en una ventana de Chromium, ejecuta `npm run test:e2e:headed`; `npm run test:e2e` permanece en modo headless para CI. La suite Playwright contiene pruebas de API (sin mostrar datos de backend en pantalla) y de navegador; ambas aparecen en el mismo reporte HTML. Las capturas de las vistas principales se adjuntan a sus pruebas y pueden abrirse desde el reporte con `npm run report`. Pytest se conserva para pruebas internas del backend y medicion de cobertura; genera `api-test-report.html` y `backend-coverage/index.html`. GitHub Actions ejecuta ambas suites en cada `push` y `pull request` hacia `main`, y publica los tres reportes (`api-test-report`, `backend-coverage` y `playwright-report`) como artefactos durante 7 dias. Cuando se configuran el rol OIDC y las variables de despliegue indicadas abajo, un `push` exitoso a `main` tambien despliega por SSM.
+Para ver las pruebas de interfaz en una ventana de Chromium, ejecuta `npm run test:e2e:headed`; `npm run test:e2e` permanece en modo headless para CI. Los títulos de las pruebas aparecen en español. Se generan dos reportes: `playwright-report/index.html` es el resumen detallado localizado en español, y `playwright-html-report/` es el reporte interactivo oficial de Playwright, con capturas y trazas disponibles para abrir con `npm run report`. Pytest se conserva para pruebas internas del backend y medicion de cobertura; genera `api-test-report.html` y `backend-coverage/index.html`. GitHub Actions ejecuta ambas suites en cada `push` y `pull request` hacia `main`, y publica sus resultados y diagnosticos como artefactos durante 7 dias. Cuando se configuran el rol OIDC y las variables de despliegue indicadas abajo, un `push` exitoso a `main` tambien despliega por SSM.
 
 Para medir la API sin tocar la base de desarrollo ni el servidor publicado, ejecuta la prueba local y aislada de 20 clientes concurrentes con 50 solicitudes cada uno (1.000 solicitudes en total):
 
@@ -123,23 +123,40 @@ Para registrar cada resultado de pruebas y cada intento de despliegue, configura
 - Variables `OPENOBSERVE_URL` (URL base HTTPS, sin ruta), `OPENOBSERVE_ORG` y `OPENOBSERVE_STREAM` (por ejemplo, `ci_events`).
 - Secret `OPENOBSERVE_AUTHORIZATION` con el valor completo `Basic ...` requerido por OpenObserve. No pegues este valor en el chat ni lo guardes en el repositorio.
 
-Los jobs `report-ci` y `report-deploy` envian registros JSON al endpoint `_json` e incluyen tipo de evento, resultado, SHA, rama, actor, repositorio, intento y enlace al run; el evento de despliegue tambien incluye los resultados de tests e imagen. Ademas, `report-ci` envia a `ci_events` un evento `playwright_test` por cada intento de Playwright, un `backend_test` por cada caso de Pytest y un `api_load_test` con el resumen de carga. Todos incluyen el campo `component` (`frontend`, `backend` o `load_test`) y, si el caso falla, `failure_reason` con el diagnostico principal. La aplicacion tambien emite `api_request_error` con componente, ruta, metodo, estado HTTP y causa segura para los errores de validacion, HTTP y excepciones del backend; esos registros aparecen en el stream de logs de aplicacion exportado por OpenTelemetry. Los eventos CI incorporan p95, solicitudes fallidas y errores HTTP 5xx para la prueba de carga.
+Los jobs `report-ci` y `report-deploy` envian registros JSON al endpoint `_json` e incluyen tipo de evento, resultado, SHA, rama, actor, repositorio, intento y enlace al run. Los eventos de pipeline incluyen por separado el estado de pruebas, construccion/publicacion de imagen y despliegue, tanto en campos estructurados como en texto descriptivo en español. Ademas, `report-ci` envia a `ci_events` un evento `playwright_test` por cada intento de Playwright, un `backend_test` por cada caso de Pytest y un `api_load_test` con el resumen de carga. Conservan campos tecnicos estables para consultas y dashboards (`component`, `result`, `test_file`, `duration_ms`) y agregan equivalentes legibles en español (`component_es`, `result_es`, `test_name_es`, `failure_reason_es`). Si una prueba falla, se guarda el diagnostico y la salida tecnica redactada.
+
+La aplicacion emite tambien un evento `api_request` por cada respuesta de `/api/*`, con componente, metodo HTTP, ruta parametrizada, codigo y texto de estado en español, resultado, duracion en milisegundos, tamanos declarados de solicitud/respuesta, tipos de contenido, version HTTP, identificador de solicitud y commit desplegado. Los errores incluyen ademas `api_request_error`, con tipo y causa segura. Estos eventos aparecen en el stream de logs de aplicacion exportado por OpenTelemetry. El identificador se devuelve como `X-Request-ID` para correlacionar una respuesta con su log; `deployment_commit` permite asociar las peticiones a la version desplegada y al evento CI de ese commit. No se registran cuerpos, query strings, cookies ni credenciales. Los eventos CI incorporan p95, solicitudes fallidas y errores HTTP 5xx para la prueba de carga.
 
 La salida de cada prueba se limita a 8000 caracteres por evento y se redactan valores con nombres como `password`, `token` y `authorization`; no se envian capturas ni trazas binarias. El HTML completo sigue disponible como artefacto de GitHub Actions. Si no se configuran las cuatro entradas de OpenObserve, los eventos se omiten. Un fallo al reportar se muestra como fallo en su job, pero no cambia el gate de pruebas ni detiene un despliegue independiente.
 
 Consulta los resultados individuales en OpenObserve, seleccionando el stream `ci_events` y el modo SQL:
 
 ```sql
-SELECT event_time, event_type, component, test_name, test_file, result,
-       failure_reason, duration_ms, p95_ms, max_ms, failed_requests, http_5xx,
-       run_id, run_url
+SELECT event_time, event_type_es, component_es, test_name_es, result_es,
+       failure_reason_es, test_file, test_line, duration_ms, retry_index,
+       final_attempt, p95_ms, max_ms, failed_requests, http_5xx, run_id, run_url
 FROM "ci_events"
 WHERE event_type IN ('backend_test', 'playwright_test', 'api_load_test')
 ORDER BY event_time DESC
 LIMIT 100
 ```
 
-Para consultar un solo push, agrega `AND run_id = '<RUN_ID>'` y sustituye `<RUN_ID>` por el valor de `run_id` del evento `ci_tests` correspondiente. Para ver errores en ejecucion de la API, selecciona el stream de logs de la aplicacion y filtra `event_type = 'api_request_error'`; los campos `http_route`, `http_status_code`, `error_type` y `failure_reason` identifican la causa en el backend.
+Para consultar un solo push, agrega `AND run_id = '<RUN_ID>'` y sustituye `<RUN_ID>` por el valor de `run_id` del evento `ci_tests` correspondiente. Los detalles de cada etapa del pipeline se consultan con `event_type IN ('ci_tests', 'deployment')`; revisa `pipeline_stages`, `test_result_es`, `image_result_es`, `deploy_result_es` y `failure_reason_es`.
+
+Para consultar el estado y rendimiento de cada endpoint, selecciona el stream de logs de la aplicacion y ejecuta:
+
+```sql
+SELECT event_time, http_method, http_route, http_status_code, http_status_text_es,
+       outcome, duration_ms, request_size_bytes, response_size_bytes,
+       request_content_type, response_content_type, request_id, trace_id,
+       deployment_commit
+FROM "default"
+WHERE event_type = 'api_request'
+ORDER BY event_time DESC
+LIMIT 200
+```
+
+Para investigar un error, filtra `event_type = 'api_request_error'`; `http_route`, `http_status_code`, `error_type`, `failure_reason` y `request_id` muestran el diagnostico. El campo `component` conserva valores estables (`frontend`, `backend`, `load_test` o `ci_pipeline`) para no romper dashboards existentes; `component_es` proporciona la etiqueta legible.
 
 ## Observabilidad con OpenTelemetry
 

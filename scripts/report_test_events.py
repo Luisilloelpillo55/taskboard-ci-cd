@@ -16,17 +16,29 @@ from xml.etree import ElementTree
 
 MAX_OUTPUT_LENGTH = 8000
 ALLOWED_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+RESULTS_ES = {
+    "passed": "aprobada",
+    "failed": "fallida",
+    "error": "error",
+    "skipped": "omitida",
+    "unknown": "desconocida",
+}
 SENSITIVE_VALUE = re.compile(
     r"((?:authorization|password|passwd|token|secret|api[_-]?key|cookie)\s*[:=]\s*)"
     r'(?:"[^"]*"|\'[^\']*\'|(?:Basic|Bearer)\s+[A-Za-z0-9._~+/-]+=*|[^\s,;]+)',
     re.IGNORECASE,
 )
 AUTH_HEADER = re.compile(r"\b(Basic|Bearer)\s+[A-Za-z0-9._~+/-]+=*", re.IGNORECASE)
+EMAIL_ADDRESS = re.compile(
+    r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b",
+    re.IGNORECASE,
+)
 
 
 def redact_output(value: str) -> str:
     value = SENSITIVE_VALUE.sub(r"\1[REDACTED]", value)
-    return AUTH_HEADER.sub(r"\1 [REDACTED]", value)
+    value = AUTH_HEADER.sub(r"\1 [REDACTED]", value)
+    return EMAIL_ADDRESS.sub("[CORREO REDACTADO]", value)
 
 
 def truncate_output(value: str) -> tuple[str, bool]:
@@ -65,7 +77,8 @@ def _format_test_output(test_case: ElementTree.Element) -> str:
     for tag in ("system-out", "system-err"):
         output = test_case.findtext(tag, default="").strip()
         if output:
-            parts.append(f"{tag}:\n{output}")
+            label = "Salida estándar" if tag == "system-out" else "Salida de error"
+            parts.append(f"{label}:\n{output}")
     return "\n\n".join(parts)
 
 
@@ -109,20 +122,31 @@ def build_pytest_events(
         suite = case.get("classname", "")
         name = case.get("name", "unnamed test")
         level = "info" if result == "passed" else "warn" if result == "skipped" else "error"
+        result_es = RESULTS_ES.get(result, "desconocida")
         events.append(
             {
                 "event_time": timestamp,
                 "event_type": "backend_test",
+                "event_type_es": "resultado_prueba_backend",
                 "level": level,
                 "result": result,
+                "result_es": result_es,
                 "component": "backend",
+                "component_es": "Backend",
                 "test_name": name,
+                "test_name_es": f"Prueba backend: {name}",
                 "test_suite": suite,
+                "test_suite_es": f"Suite de backend: {suite}",
                 "test_file": case.get("file", ""),
                 "test_line": int(case.get("line", "0") or "0"),
                 "duration_ms": duration_ms,
                 "error_type": failure_node.get("type", "") if failure_node is not None else "",
                 "failure_reason": reason,
+                "failure_reason_es": (
+                    f"Prueba backend {result_es}. Motivo técnico: {reason}"
+                    if reason
+                    else ""
+                ),
                 "test_output": output,
                 "output_truncated": output_truncated,
                 "commit": metadata.get("CI_COMMIT_SHA", ""),
@@ -133,7 +157,7 @@ def build_pytest_events(
                 "run_attempt": metadata.get("CI_RUN_ATTEMPT", ""),
                 "run_url": metadata.get("CI_RUN_URL", ""),
                 "service": "taskboard",
-                "log": f"Pytest {result}: {suite}::{name}",
+                "log": f"Pytest: prueba backend {result_es}: {suite}::{name}",
             }
         )
     return events
@@ -157,15 +181,25 @@ def build_load_test_event(
         json.dumps(report, ensure_ascii=False, sort_keys=True)
     )
     timestamp = event_time or report.get("event_time") or datetime.now(timezone.utc).isoformat()
+    result_es = RESULTS_ES.get(str(result), "desconocida")
     return {
         "event_time": timestamp,
         "event_type": "api_load_test",
+        "event_type_es": "resultado_prueba_carga_api",
         "level": "info" if result == "passed" else "error",
         "result": result,
+        "result_es": result_es,
         "component": "load_test",
+        "component_es": "Prueba de carga",
         "test_name": "API concurrent read/write load test",
+        "test_name_es": "Prueba concurrente de lectura y escritura de la API",
         "test_file": "scripts/load_test_api.py",
         "failure_reason": redact_output(str(reason))[:1000],
+        "failure_reason_es": (
+            f"Prueba de carga {result_es}. Motivo técnico: {redact_output(str(reason))[:1000]}"
+            if reason
+            else ""
+        ),
         "test_output": output,
         "output_truncated": output_truncated,
         "concurrency": report.get("concurrency", 0),
@@ -186,7 +220,14 @@ def build_load_test_event(
         "run_attempt": metadata.get("CI_RUN_ATTEMPT", ""),
         "run_url": metadata.get("CI_RUN_URL", ""),
         "service": "taskboard",
-        "log": f"API load test {result}: {report.get('request_count', 0)} requests",
+        "log": (
+            f"Prueba de carga de API {result_es}: "
+            f"{report.get('successful_requests', 0)}/"
+            f"{report.get('request_count', 0)} solicitudes correctas; "
+            f"concurrencia={report.get('concurrency', 0)}; "
+            f"p95={report.get('p95_ms', 0)} ms; "
+            f"errores HTTP 5xx={report.get('http_5xx', 0)}."
+        ),
     }
 
 

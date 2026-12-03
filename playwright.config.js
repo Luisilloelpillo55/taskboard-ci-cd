@@ -9,8 +9,12 @@ module.exports = defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [
     ["list"],
-    ["html", { open: "never" }],
+    ["html", { open: "never", outputFolder: "playwright-html-report" }],
     ["json", { outputFile: "test-results/playwright-results.json" }],
+    [
+      "./scripts/spanish-playwright-reporter.js",
+      { outputFile: "playwright-report/index.html" },
+    ],
   ],
   use: {
     baseURL: "http://127.0.0.1:8001",

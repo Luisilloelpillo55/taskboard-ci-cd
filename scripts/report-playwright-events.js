@@ -5,6 +5,20 @@ const fs = require("node:fs");
 
 const MAX_OUTPUT_LENGTH = 8000;
 const allowedName = /^[A-Za-z0-9._-]+$/;
+const statusNamesEs = {
+  passed: "aprobada",
+  failed: "fallida",
+  timedOut: "tiempo agotado",
+  interrupted: "interrumpida",
+  skipped: "omitida",
+  not_run: "no ejecutada",
+  unknown: "desconocida",
+};
+const componentNamesEs = {
+  backend: "Backend",
+  frontend: "Frontend",
+  load_test: "Prueba de carga",
+};
 
 function getText(entries = []) {
   return entries
@@ -22,7 +36,16 @@ function redactOutput(value) {
       /((?:authorization|password|token|secret)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|(?:Basic|Bearer)\s+[A-Za-z0-9._~+/-]+=*|[^\s,;]+)/gi,
       "$1[REDACTED]",
     )
-    .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9._~+/-]+=*/gi, "$1 [REDACTED]");
+    .replace(/\b(Basic|Bearer)\s+[A-Za-z0-9._~+/-]+=*/gi, "$1 [REDACTED]")
+    .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[CORREO REDACTADO]");
+}
+
+function statusNameEs(status) {
+  return statusNamesEs[status] || "desconocida";
+}
+
+function safeStepTitle(title) {
+  return String(title || "Paso sin título").replace(/\([^)]*\)/g, "(parámetros omitidos)");
 }
 
 function getStepLines(steps = [], depth = 0) {
@@ -31,9 +54,17 @@ function getStepLines(steps = [], depth = 0) {
       ? ` (${step.duration} ms)`
       : "";
     const error =
-      step.error && step.error.message ? ` - ${step.error.message}` : "";
+      step.error && step.error.message
+        ? ` - ${redactOutput(step.error.message)}`
+        : "";
+    const category =
+      step.category === "pw:api"
+        ? "Acción del navegador"
+        : step.category === "test.step"
+          ? "Paso de prueba"
+          : step.category || "paso";
     return [
-      `${"  ".repeat(depth)}${step.category || "step"}: ${step.title || "Untitled"}${duration}${error}`,
+      `${"  ".repeat(depth)}${category}: ${safeStepTitle(step.title)}${duration}${error}`,
       ...getStepLines(step.steps, depth + 1),
     ];
   });
@@ -76,9 +107,9 @@ function buildEvents(report, metadata = process.env) {
           const stdout = getText(attempt.stdout);
           const stderr = getText(attempt.stderr);
           const steps = getStepLines(attempt.steps);
-          if (steps.length) outputParts.push(`steps:\n${steps.join("\n")}`);
-          if (stdout) outputParts.push(`stdout:\n${stdout}`);
-          if (stderr) outputParts.push(`stderr:\n${stderr}`);
+          if (steps.length) outputParts.push(`Pasos ejecutados:\n${steps.join("\n")}`);
+          if (stdout) outputParts.push(`Salida estándar:\n${stdout}`);
+          if (stderr) outputParts.push(`Salida de error:\n${stderr}`);
 
           const output = redactOutput(outputParts.join("\n\n"));
           const status = attempt.status || "unknown";
@@ -88,11 +119,15 @@ function buildEvents(report, metadata = process.env) {
           const failureReason =
             status === "passed"
               ? ""
+              : status === "skipped" || status === "not_run"
+                ? `La prueba fue ${status === "skipped" ? "omitida" : "no ejecutada"}.`
               : redactOutput(
-                  (firstError && (firstError.message || firstError.stack)) ||
+                  `La prueba no pasó. Diagnóstico técnico: ${
+                    (firstError && (firstError.message || firstError.stack)) ||
                     stderr ||
                     stdout ||
-                    "Playwright reported a failure without diagnostic details.",
+                    "Playwright no proporcionó detalles adicionales."
+                  }`,
                 ).slice(0, 1000);
           const level =
             status === "passed"
@@ -105,18 +140,27 @@ function buildEvents(report, metadata = process.env) {
           events.push({
             event_time: eventTime,
             event_type: "playwright_test",
+            event_type_es: "resultado_prueba_playwright",
             level,
             result: status,
+            result_es: statusNameEs(status),
             test_status: test.status || "unknown",
+            test_status_es: statusNameEs(test.status || "unknown"),
             test_name: spec.title,
+            test_name_es: spec.title,
             test_suite: suiteTitles.join(" > "),
+            test_suite_es: suiteTitles.join(" > "),
             test_file: spec.file || testFile,
             test_line: spec.line || 0,
-            component: suiteTitles.includes("User account API")
+            component: suiteTitles.includes("API de cuenta de usuario")
               ? "backend"
               : "frontend",
+            component_es: suiteTitles.includes("API de cuenta de usuario")
+              ? componentNamesEs.backend
+              : componentNamesEs.frontend,
             error_type: firstError ? firstError.name || "" : "",
             failure_reason: failureReason,
+            failure_reason_es: failureReason,
             test_project: test.projectName || "",
             duration_ms: Number(attempt.duration) || 0,
             retry_index: Number.isInteger(attempt.retry) ? attempt.retry : index,
@@ -131,7 +175,11 @@ function buildEvents(report, metadata = process.env) {
             run_attempt: metadata.CI_RUN_ATTEMPT || "",
             run_url: metadata.CI_RUN_URL || "",
             service: "taskboard",
-            log: `Playwright ${status}: ${spec.title}`,
+            log: `Playwright: prueba ${statusNameEs(status)} en ${
+              suiteTitles.includes("API de cuenta de usuario")
+                ? componentNamesEs.backend
+                : componentNamesEs.frontend
+            }: ${spec.title}`,
           });
         });
       }

@@ -11,8 +11,8 @@ async function register(api, email, password = PASSWORD) {
   });
 }
 
-test.describe("User account API", () => {
-  test("users can read, update, and delete only their own account", async ({ request }) => {
+test.describe("API de cuenta de usuario", () => {
+  test("Las personas pueden leer, actualizar y eliminar únicamente su propia cuenta", async ({ request }) => {
     const email = `account-${randomUUID()}@example.com`;
     const newEmail = `updated-${randomUUID()}@example.com`;
     const otherEmail = `other-${randomUUID()}@example.com`;
@@ -75,7 +75,7 @@ test.describe("User account API", () => {
     }
   });
 
-  test("account changes require authentication, current password, and valid fields", async ({
+  test("Los cambios de cuenta requieren autenticación, contraseña actual y campos válidos", async ({
     request,
   }) => {
     expect(
@@ -147,7 +147,7 @@ test.describe("User account API", () => {
   });
 });
 
-test("user can change account details from the page and keep their tasks", async ({ page }, testInfo) => {
+test("Se pueden cambiar los datos de cuenta desde la página y conservar las tareas", async ({ page }, testInfo) => {
   const email = `profile-${randomUUID()}@example.com`;
   const newEmail = `profile-updated-${randomUUID()}@example.com`;
   const newPassword = "NuevaClaveSegura2026!";
@@ -197,7 +197,7 @@ test("user can change account details from the page and keep their tasks", async
   await attachScreenshot(page, testInfo, "account-test-logged-in");
 });
 
-test("account settings fit the mobile viewport", async ({ page }, testInfo) => {
+test("Los ajustes de cuenta caben en la pantalla móvil", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(
@@ -217,7 +217,7 @@ test("account settings fit the mobile viewport", async ({ page }, testInfo) => {
   await expect(page.getByRole("button", { name: "Guardar cambios" })).toBeVisible();
 });
 
-test("user must confirm before deleting their account in the page", async ({ page }, testInfo) => {
+test("La persona debe confirmar antes de eliminar su cuenta desde la página", async ({ page }, testInfo) => {
   const email = `delete-account-${randomUUID()}@example.com`;
   await page.goto("/");
   await page.getByLabel("Correo electrónico (registro)").fill(email);

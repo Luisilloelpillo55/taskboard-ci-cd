@@ -21,6 +21,63 @@ def test_health_endpoint(client):
     assert response.json() == {"status": "ok"}
 
 
+def test_api_request_log_records_http_details_and_request_id(
+    client, caplog, monkeypatch
+):
+    monkeypatch.setenv("TASKBOARD_COMMIT", "abc123")
+    caplog.set_level(logging.INFO, logger="app.main")
+
+    response = client.get("/api/health?password=do-not-log")
+
+    assert response.status_code == 200
+    assert response.headers["x-request-id"]
+    record = next(
+        record
+        for record in caplog.records
+        if getattr(record, "event_type", "") == "api_request"
+    )
+    assert record.component == "backend"
+    assert record.component_es == "Backend"
+    assert record.http_method == "GET"
+    assert record.http_route == "/api/health"
+    assert record.http_status_code == 200
+    assert record.http_status_text == "OK"
+    assert record.http_status_text_es == "Correcto"
+    assert record.outcome == "success"
+    assert record.event_type_es == "solicitud_api"
+    assert "Solicitud API" in record.log_es
+    assert record.duration_ms >= 0
+    assert record.request_id == response.headers["x-request-id"]
+    assert record.response_content_type == "application/json"
+    assert record.deployment_commit == "abc123"
+    assert "do-not-log" not in caplog.text
+
+
+def test_api_request_log_uses_parameterized_route_and_content_lengths(
+    client, caplog
+):
+    assert register_user(client).status_code == 201
+    task = client.post("/api/tasks", json={"title": "Task to update"}).json()
+    caplog.set_level(logging.INFO, logger="app.main")
+
+    response = client.patch(
+        f"/api/tasks/{task['id']}",
+        json={"status": "done"},
+    )
+
+    assert response.status_code == 200
+    record = next(
+        record
+        for record in caplog.records
+        if getattr(record, "event_type", "") == "api_request"
+        and record.http_method == "PATCH"
+    )
+    assert record.http_route == "/api/tasks/{task_id}"
+    assert record.request_size_bytes > 0
+    assert record.response_size_bytes > 0
+    assert record.request_content_type == "application/json"
+
+
 def test_create_list_update_and_delete_task(client):
     assert client.get("/api/tasks").status_code == 401
     assert register_user(client).status_code == 201

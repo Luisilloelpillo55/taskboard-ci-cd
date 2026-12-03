@@ -109,6 +109,15 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      - name: Upload interactive Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-html-report
+          path: playwright-html-report/
+          if-no-files-found: warn
+          retention-days: 7
+
       - name: Upload Playwright JSON results
         if: always()
         uses: actions/upload-artifact@v4
@@ -198,7 +207,7 @@ jobs:
         env:
           DEPLOY_COMMIT: ${{ github.sha }}
         run: |
-          parameters="{\"commands\":[\"set -eu\",\"sudo -u taskboard git -C /opt/taskboard pull --ff-only\",\"sudo env TASKBOARD_IMAGE=ghcr.io/luisilloelpillo55/taskboard-ci-cd:sha-${DEPLOY_COMMIT} bash /opt/taskboard/scripts/deploy-ec2.sh\",\"sudo docker compose --project-directory /opt/taskboard -f /opt/taskboard/deploy/compose.yaml ps taskboard\",\"sudo systemctl is-active taskboard-hostmetrics\",\"curl --fail --silent --show-error http://127.0.0.1:8000/api/health\"]}"
+          parameters="{\"commands\":[\"set -eu\",\"sudo -u taskboard git -C /opt/taskboard pull --ff-only\",\"sudo env TASKBOARD_IMAGE=ghcr.io/luisilloelpillo55/taskboard-ci-cd:sha-${DEPLOY_COMMIT} TASKBOARD_COMMIT=${DEPLOY_COMMIT} bash /opt/taskboard/scripts/deploy-ec2.sh\",\"sudo docker compose --project-directory /opt/taskboard -f /opt/taskboard/deploy/compose.yaml ps taskboard\",\"sudo systemctl is-active taskboard-hostmetrics\",\"curl --fail --silent --show-error http://127.0.0.1:8000/api/health\"]}"
           command_id="$(aws ssm send-command \
             --region "$AWS_REGION" \
             --instance-ids "$EC2_INSTANCE_ID" \
@@ -286,6 +295,7 @@ jobs:
           OPENOBSERVE_AUTHORIZATION: ${{ secrets.OPENOBSERVE_AUTHORIZATION }}
           CI_EVENT_TYPE: ci_tests
           CI_RESULT: ${{ needs.test.result }}
+          CI_TEST_RESULT: ${{ needs.test.result }}
           CI_COMMIT_SHA: ${{ github.sha }}
           CI_BRANCH: ${{ github.ref_name }}
           CI_ACTOR: ${{ github.actor }}
@@ -368,6 +378,7 @@ jobs:
           CI_RESULT: ${{ needs.deploy.result }}
           CI_TEST_RESULT: ${{ needs.test.result }}
           CI_IMAGE_RESULT: ${{ needs.publish.result }}
+          CI_DEPLOY_RESULT: ${{ needs.deploy.result }}
           CI_COMMIT_SHA: ${{ github.sha }}
           CI_BRANCH: ${{ github.ref_name }}
           CI_ACTOR: ${{ github.actor }}

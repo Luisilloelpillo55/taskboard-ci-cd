@@ -41,6 +41,16 @@ if [[ ! "${image}" =~ ^ghcr\.io/luisilloelpillo55/taskboard-ci-cd:(latest|sha-[0
     exit 1
 fi
 
+taskboard_commit="${TASKBOARD_COMMIT:-}"
+if [[ -z "${taskboard_commit}" && "${image}" =~ :sha-([0-9a-f]{40})$ ]]; then
+    taskboard_commit="${BASH_REMATCH[1]}"
+fi
+if [[ -n "${taskboard_commit}" && ! "${taskboard_commit}" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "TASKBOARD_COMMIT must contain a 40-character lowercase Git commit SHA." >&2
+    exit 1
+fi
+taskboard_commit="${taskboard_commit:-unknown}"
+
 chown -R taskboard:taskboard /opt/taskboard
 cat > /opt/taskboard/.env <<EOF
 TASKBOARD_APP_ENV_FILE=/etc/taskboard/taskboard.env
@@ -49,6 +59,7 @@ TASKBOARD_UID=$(id -u taskboard)
 TASKBOARD_GID=$(id -g taskboard)
 TASKBOARD_BIND_ADDRESS=127.0.0.1
 TASKBOARD_IMAGE=${image}
+TASKBOARD_COMMIT=${taskboard_commit}
 EOF
 chown root:root /opt/taskboard/.env
 chmod 0600 /opt/taskboard/.env
