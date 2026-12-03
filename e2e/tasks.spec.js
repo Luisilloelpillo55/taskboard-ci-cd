@@ -55,7 +55,7 @@ test("El tablero requiere sesión y exige un título para la tarea", async ({ pa
   await page.getByRole("button", { name: "Crear tarea" }).click();
   const titleIsValid = await page.getByLabel("Título").evaluate((input) => input.validity.valid);
   expect(titleIsValid).toBe(false);
-  await expect(page.getByText("Aún no hay tareas")).toBeVisible();
+  await expect(page.getByText("FALLO INTENCIONAL")).toBeVisible();
 });
 
 test("El inicio de sesión rechaza credenciales inválidas sin abandonar la pantalla", async ({ page }) => {
